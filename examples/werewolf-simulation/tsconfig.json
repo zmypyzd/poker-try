@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src",
+    "composite": true,
+    "paths": {
+      "@agent-poker/agent-protocol": ["../../packages/agent-protocol/src/index.ts"],
+      "@agent-poker/agent-runtime": ["../../packages/agent-runtime/src/index.ts"],
+      "@agent-poker/werewolf-engine": ["../../packages/werewolf-engine/src/index.ts"]
+    }
+  },
+  "references": [
+    { "path": "../../packages/agent-protocol" },
+    { "path": "../../packages/agent-runtime" },
+    { "path": "../../packages/werewolf-engine" }
+  ],
+  "include": ["src"]
+}

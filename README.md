@@ -34,6 +34,8 @@ pnpm install
 | `pnpm --filter web dev` | Start Vite web client |
 | `pnpm demo` | Run local simulation (5 hands, 4 agents) |
 | `pnpm demo:local` | Alias for demo |
+| `pnpm demo:werewolf` | Run the deterministic offline Werewolf proof |
+| `pnpm test:werewolf` | Run focused Werewolf protocol, engine, and simulation tests |
 
 ## Running Tests
 
@@ -60,6 +62,46 @@ Demo output:
 - Match summary: `examples/local-simulation/output/matches/{matchId}/summary.json`
 - Match replay events: `examples/local-simulation/output/matches/{matchId}/replay.jsonl`
 - Match decision traces: `examples/local-simulation/output/matches/{matchId}/decision-trace.jsonl`
+
+## Werewolf Hidden-Information Proof
+
+Phase 1 Werewolf support is an offline deterministic proof, not an API or Web
+feature. It demonstrates that the monorepo can host a second multi-agent
+hidden-information game while preserving public/private artifact boundaries.
+
+```bash
+pnpm demo:werewolf -- --seed werewolf-demo-001 --clean
+pnpm --filter werewolf-simulation run verify -- --seed werewolf-demo-001 --clean
+```
+
+Expected success markers:
+
+```text
+WEREWOLF DEMO PASS
+seed=werewolf-demo-001
+matchId=werewolf-demo-001-match
+revealPolicy=none
+winner=werewolves
+manifest=examples/werewolf-simulation/output/matches/.../manifest.json
+summary=examples/werewolf-simulation/output/matches/.../summary.json
+replay=examples/werewolf-simulation/output/matches/.../replay.jsonl
+decisionTrace=examples/werewolf-simulation/output/matches/.../decision-trace.jsonl
+analysisSummary=examples/werewolf-simulation/output/matches/.../analysis-summary.json
+```
+
+Artifact inspection:
+
+```bash
+# Open manifest first.
+jq '.game, .artifactVersion, .rulesetVersion, .files' examples/werewolf-simulation/output/matches/werewolf-demo-001-match/manifest.json
+
+# Plain Node fallback when jq is unavailable.
+node -e "const fs=require('fs'); const m=JSON.parse(fs.readFileSync('examples/werewolf-simulation/output/matches/werewolf-demo-001-match/manifest.json','utf8')); console.log(m.game, m.artifactVersion, m.rulesetVersion); console.log(m.files)"
+```
+
+Werewolf public artifacts use `revealPolicy: "none"`: they reveal public
+chronology and the winning team, but not hidden roles, private night targets,
+private prompts, raw chain-of-thought, or `privateStateHash`.
 
 ## Starting the API
 
@@ -233,6 +275,7 @@ the public `analysis-summary.json` artifact through
 - Public-safe match replay events: `examples/local-simulation/output/matches/{matchId}/replay.jsonl`
 - Public-safe match decision traces: `examples/local-simulation/output/matches/{matchId}/decision-trace.jsonl`
 - Public-safe match analysis summary: `examples/local-simulation/output/matches/{matchId}/analysis-summary.json`
+- Werewolf proof artifacts: `examples/werewolf-simulation/output/matches/{matchId}/`
 
 ## Architecture
 
@@ -241,6 +284,7 @@ packages/
   shared/           - Domain types, constants, errors
   agent-protocol/   - Zod schemas for all wire types
   poker-engine/     - Pure Texas Hold'em logic (no I/O)
+  werewolf-engine/  - Pure Werewolf logic (no I/O)
   agent-runtime/    - IAgent interface, MockAgents, timeout
   auth/             - Login/session primitives and route protection
   persistence/      - MemoryStore + FileStore
@@ -250,6 +294,7 @@ apps/api            - Fastify REST API, auth-protected mutations, public replay 
 apps/web            - React/Vite client with match list and replay views
 examples/mock-agents - RandomAgent, AlwaysCallAgent, etc.
 examples/local-simulation - CLI demo script
+examples/werewolf-simulation - Offline deterministic Werewolf proof
 ```
 
 ## Current Limitations

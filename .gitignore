@@ -4,6 +4,7 @@ dist/
 examples/local-simulation/output/**/*.jsonl
 examples/local-simulation/output/**/*.json
 !examples/local-simulation/output/.gitkeep
+examples/werewolf-simulation/output/**
 .env
 coverage/
 .DS_Store

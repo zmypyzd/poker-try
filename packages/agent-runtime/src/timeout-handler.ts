@@ -6,6 +6,52 @@ export interface TimeoutResult {
   timedOut: boolean;
 }
 
+export interface GenericTimeoutResult<TResponse> {
+  response: TResponse;
+  timedOut: boolean;
+}
+
+export interface RunWithTimeoutInput<TResponse> {
+  timeoutMs: number;
+  execute: () => Promise<TResponse>;
+  fallback: () => TResponse | Promise<TResponse>;
+}
+
+export async function runWithTimeout<TResponse>(
+  input: RunWithTimeoutInput<TResponse>,
+): Promise<GenericTimeoutResult<TResponse>> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+
+    const resolveFallback = () => {
+      Promise.resolve(input.fallback()).then(response => {
+        resolve({ response, timedOut: true });
+      }).catch(reject);
+    };
+
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolveFallback();
+      }
+    }, input.timeoutMs);
+
+    input.execute().then(response => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolve({ response, timedOut: false });
+      }
+    }).catch(() => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolveFallback();
+      }
+    });
+  });
+}
+
 function getFallbackAction(legalActions: LegalAction[], requestId: string, agentId: string): AgentDecisionResponse {
   const hasCheck = legalActions.some(a => a.type === 'check');
   return {

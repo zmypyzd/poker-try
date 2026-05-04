@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { TimeoutHandler } from '../timeout-handler.js';
+import { TimeoutHandler, runWithTimeout } from '../timeout-handler.js';
 import type { IAgent } from '../agent-interface.js';
 import type { AgentDecisionRequest, AgentDecisionResponse, LegalAction } from '@agent-poker/shared';
 
@@ -102,5 +102,98 @@ describe('TimeoutHandler', () => {
     const result = await promise;
 
     expect(result.response.requestId).toBe(req.requestId);
+  });
+});
+
+describe('runWithTimeout', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  type WerewolfTestAction =
+    | { type: 'day_speech'; text: string }
+    | { type: 'day_vote'; targetPlayerId: string }
+    | { type: 'abstain' }
+    | { type: 'skip' };
+
+  it('returns a generic decision that resolves before timeout', async () => {
+    const promise = runWithTimeout<WerewolfTestAction>({
+      timeoutMs: 5000,
+      execute: async () => {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        return { type: 'day_speech' as const, text: 'I trust the public vote record.' };
+      },
+      fallback: () => ({ type: 'skip' as const }),
+    });
+
+    await vi.advanceTimersByTimeAsync(200);
+    const result = await promise;
+
+    expect(result.timedOut).toBe(false);
+    expect(result.response).toEqual({
+      type: 'day_speech',
+      text: 'I trust the public vote record.',
+    });
+  });
+
+  it('returns caller-provided fallback when a generic decision times out', async () => {
+    const promise = runWithTimeout<WerewolfTestAction>({
+      timeoutMs: 1000,
+      execute: async () => {
+        await new Promise(resolve => setTimeout(resolve, 10_000));
+        return { type: 'day_speech' as const, text: 'Late answer' };
+      },
+      fallback: () => ({ type: 'skip' as const }),
+    });
+
+    await vi.advanceTimersByTimeAsync(2000);
+    const result = await promise;
+
+    expect(result.timedOut).toBe(true);
+    expect(result.response).toEqual({ type: 'skip' });
+  });
+
+  it('returns caller-provided fallback when a generic decision rejects', async () => {
+    const promise = runWithTimeout<WerewolfTestAction>({
+      timeoutMs: 1000,
+      execute: async () => {
+        throw new Error('agent failed');
+      },
+      fallback: () => ({ type: 'abstain' as const }),
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    const result = await promise;
+
+    expect(result.timedOut).toBe(true);
+    expect(result.response).toEqual({ type: 'abstain' });
+  });
+
+  it('supports deterministic Werewolf fallbacks supplied by the caller', async () => {
+    const legalActions = [
+      { actionType: 'day_vote' as const, targetPlayerIds: ['p3', 'p2'] },
+      { actionType: 'abstain' as const },
+    ];
+    const fallback = () => {
+      const vote = legalActions.find(action => action.actionType === 'day_vote');
+      const targetPlayerId = vote?.targetPlayerIds?.slice().sort()[0];
+      return targetPlayerId
+        ? { type: 'day_vote' as const, targetPlayerId }
+        : { type: 'abstain' as const };
+    };
+
+    const promise = runWithTimeout<WerewolfTestAction>({
+      timeoutMs: 1000,
+      execute: async () => {
+        await new Promise(resolve => setTimeout(resolve, 10_000));
+        return { type: 'abstain' as const };
+      },
+      fallback,
+    });
+
+    await vi.advanceTimersByTimeAsync(2000);
+    const result = await promise;
+
+    expect(result.timedOut).toBe(true);
+    expect(result.response).toEqual({ type: 'day_vote', targetPlayerId: 'p2' });
   });
 });

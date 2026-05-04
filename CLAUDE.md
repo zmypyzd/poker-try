@@ -20,6 +20,8 @@ pnpm typecheck                                          # build-mode tsc, filter
 pnpm dev:api                                            # Fastify on :3000, /api/v1 prefix
 pnpm --filter web dev                                   # Vite on :5173, proxies /api and /ws to :3000
 pnpm demo                                               # local simulation, see examples/local-simulation
+pnpm demo:werewolf                                      # deterministic offline Werewolf proof
+pnpm test:werewolf                                      # focused Werewolf protocol/engine/simulation tests
 ```
 
 Filter to a single package while iterating, e.g.:
@@ -59,6 +61,7 @@ examples/local-simulation drives the orchestrator directly (no API).
 **Hard rules that the layering encodes:**
 
 - `packages/poker-engine` is pure: no I/O, no logging, no network, no `Math.random()`. Only depends on `shared`. All randomness flows through `createSeededRng(seed)`; each hand seeds itself as `${tableSeed}-${handNumber}` so replays are reproducible. Never reach for `Math.random()` here — the reproducibility test will fail.
+- `packages/werewolf-engine` is pure: no I/O, no logging, no network, no `Date.now()`, no `Math.random()`, no Node runtime modules. It owns deterministic Werewolf rules, projections, legal actions, reducers, win conditions, and public redaction helpers.
 - `packages/shared` has no runtime deps — types, constants, errors only. Other packages import down into it; it never imports up.
 - `packages/agent-protocol` is the Zod boundary. All external input (API request bodies, agent responses) is validated here before it reaches orchestrator/engine.
 - `packages/agent-runtime` owns the `IAgent` interface and adapters (mock, HTTP, WS, human). Every agent call goes through `TimeoutHandler` — there is no unbounded agent execution path.
@@ -85,6 +88,7 @@ examples/local-simulation drives the orchestrator directly (no API).
 - TypeScript is strict with `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess`. No `any`, no `// @ts-ignore` — fix the root cause.
 - Files: `kebab-case.ts`. Classes/types: `PascalCase`. Functions/vars: `camelCase`. Constants: `SCREAMING_SNAKE_CASE`.
 - `examples/local-simulation` writes per-hand and per-match artifacts to `examples/local-simulation/output/...`; those JSON/JSONL files are gitignored.
+- `examples/werewolf-simulation` writes public-safe Werewolf proof artifacts to `examples/werewolf-simulation/output/...`; those files are gitignored. Public Werewolf artifacts use `revealPolicy: "none"` and must not contain hidden roles, private night targets, private prompts, raw chain-of-thought, or `privateStateHash`.
 
 ## Documentation
 

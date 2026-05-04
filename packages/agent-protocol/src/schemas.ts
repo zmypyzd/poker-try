@@ -120,6 +120,308 @@ export const AgentDecisionResponseSchema = z.object({
   reasoningSummary: ReasoningSummarySchema.optional(),
 });
 
+export const WerewolfRoleSchema = z.enum(['werewolf', 'seer', 'witch', 'hunter', 'villager']);
+export const WerewolfTeamSchema = z.enum(['village', 'werewolves']);
+export const WerewolfPhaseSchema = z.enum([
+  'setup',
+  'night_wolves',
+  'night_seer',
+  'night_witch',
+  'day_announcement',
+  'day_discussion',
+  'day_voting',
+  'hunter_shot',
+  'complete',
+]);
+export const WerewolfPlayerStatusSchema = z.enum(['alive', 'dead']);
+export const WerewolfRevealPolicySchema = z.literal('none');
+export const WerewolfRulesetVersionSchema = z.literal('werewolf-9p-v1');
+export const WerewolfWinnerSchema = z.enum(['village', 'werewolves', 'draw_max_rounds']);
+export const WerewolfActionTypeSchema = z.enum([
+  'wolf_kill_vote',
+  'seer_check',
+  'witch_save',
+  'witch_poison',
+  'witch_pass',
+  'day_speech',
+  'day_vote',
+  'abstain',
+  'hunter_shot',
+  'skip',
+]);
+
+const WerewolfPlayerIdSchema = z.string().min(1).max(80);
+const WerewolfSpeechTextSchema = z.string().min(1).max(500);
+const WerewolfReasoningTextSchema = z.string().min(1).max(160);
+const WerewolfRoundSchema = z.number().int().min(0).max(10);
+
+export const WerewolfLegalActionSchema = z.object({
+  actionType: WerewolfActionTypeSchema,
+  targetPlayerIds: z.array(WerewolfPlayerIdSchema).max(9).optional(),
+  maxLength: z.number().int().positive().max(500).optional(),
+}).strict();
+
+const WerewolfTargetActionSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('wolf_kill_vote'),
+    targetPlayerId: WerewolfPlayerIdSchema,
+  }).strict(),
+  z.object({
+    type: z.literal('seer_check'),
+    targetPlayerId: WerewolfPlayerIdSchema,
+  }).strict(),
+  z.object({
+    type: z.literal('witch_save'),
+    targetPlayerId: WerewolfPlayerIdSchema,
+  }).strict(),
+  z.object({
+    type: z.literal('witch_poison'),
+    targetPlayerId: WerewolfPlayerIdSchema,
+  }).strict(),
+  z.object({
+    type: z.literal('day_vote'),
+    targetPlayerId: WerewolfPlayerIdSchema,
+  }).strict(),
+  z.object({
+    type: z.literal('hunter_shot'),
+    targetPlayerId: WerewolfPlayerIdSchema,
+  }).strict(),
+]);
+
+const WerewolfNoTargetActionSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('witch_pass') }).strict(),
+  z.object({ type: z.literal('abstain') }).strict(),
+  z.object({ type: z.literal('skip') }).strict(),
+]);
+
+const WerewolfSpeechActionSchema = z.object({
+  type: z.literal('day_speech'),
+  text: WerewolfSpeechTextSchema,
+}).strict();
+
+export const WerewolfActionSchema = z.union([
+  WerewolfTargetActionSchema,
+  WerewolfNoTargetActionSchema,
+  WerewolfSpeechActionSchema,
+]);
+
+export const WerewolfPublicPlayerSchema = z.object({
+  playerId: WerewolfPlayerIdSchema,
+  seatIndex: z.number().int().min(0).max(8),
+  displayName: z.string().min(1).max(40).optional(),
+  status: WerewolfPlayerStatusSchema,
+  canAct: z.boolean(),
+  deathPhase: WerewolfPhaseSchema.nullable().optional(),
+}).strict();
+
+export const WerewolfPublicStateSchema = z.object({
+  game: z.literal('werewolf'),
+  matchId: z.string().min(1),
+  rulesetVersion: WerewolfRulesetVersionSchema,
+  revealPolicy: WerewolfRevealPolicySchema,
+  phase: WerewolfPhaseSchema,
+  round: WerewolfRoundSchema,
+  currentActorId: WerewolfPlayerIdSchema.nullable(),
+  players: z.array(WerewolfPublicPlayerSchema).length(9),
+  publicEventCount: z.number().int().nonnegative().max(1000),
+}).strict();
+
+const WerewolfNightVoteSchema = z.object({
+  playerId: WerewolfPlayerIdSchema,
+  targetPlayerId: WerewolfPlayerIdSchema,
+}).strict();
+
+const WerewolfSeerCheckSchema = z.object({
+  targetPlayerId: WerewolfPlayerIdSchema,
+  team: WerewolfTeamSchema,
+  round: WerewolfRoundSchema,
+}).strict();
+
+export const WerewolfPrivateStateSchema = z.object({
+  playerId: WerewolfPlayerIdSchema,
+  role: WerewolfRoleSchema,
+  team: WerewolfTeamSchema,
+  werewolf: z.object({
+    teammatePlayerIds: z.array(WerewolfPlayerIdSchema).max(2),
+    currentNightVotes: z.array(WerewolfNightVoteSchema).max(3).optional(),
+  }).strict().optional(),
+  seer: z.object({
+    checks: z.array(WerewolfSeerCheckSchema).max(10),
+  }).strict().optional(),
+  witch: z.object({
+    saveAvailable: z.boolean(),
+    poisonAvailable: z.boolean(),
+    currentWolfKillTargetPlayerId: WerewolfPlayerIdSchema.nullable().optional(),
+    poisonTargetPlayerIds: z.array(WerewolfPlayerIdSchema).max(8).optional(),
+  }).strict().optional(),
+  hunter: z.object({
+    shotAvailable: z.boolean(),
+  }).strict().optional(),
+}).strict().superRefine((state, ctx) => {
+  const expectedTeam = state.role === 'werewolf' ? 'werewolves' : 'village';
+  if (state.team !== expectedTeam) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'team must match role',
+      path: ['team'],
+    });
+  }
+});
+
+export const WerewolfReasoningIntentSchema = z.enum([
+  'deduction',
+  'deception',
+  'coordination',
+  'protection',
+  'information',
+  'survival',
+  'unknown',
+]);
+export const WerewolfReasoningRiskLevelSchema = z.enum(['low', 'medium', 'high']);
+
+export const WerewolfReasoningConsideredActionSchema = z.object({
+  actionType: WerewolfActionTypeSchema,
+  targetPlayerId: WerewolfPlayerIdSchema.optional(),
+  reason: WerewolfReasoningTextSchema,
+}).strict();
+
+export const WerewolfReasoningSummarySchema = z.object({
+  intent: WerewolfReasoningIntentSchema,
+  confidence: z.number().min(0).max(1),
+  riskLevel: WerewolfReasoningRiskLevelSchema,
+  keyObservations: z.array(WerewolfReasoningTextSchema).max(5),
+  consideredActions: z.array(WerewolfReasoningConsideredActionSchema).max(6),
+}).strict();
+
+export const WerewolfDecisionRequestSchema = z.object({
+  requestId: z.string().min(1),
+  matchId: z.string().min(1),
+  agentId: z.string().min(1),
+  playerId: WerewolfPlayerIdSchema,
+  publicState: WerewolfPublicStateSchema,
+  privateState: WerewolfPrivateStateSchema,
+  legalActions: z.array(WerewolfLegalActionSchema).min(1).max(16),
+  timeoutMs: z.number().int().positive(),
+}).strict().superRefine((request, ctx) => {
+  if (request.privateState.playerId !== request.playerId) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'privateState.playerId must match playerId',
+      path: ['privateState', 'playerId'],
+    });
+  }
+});
+
+export const WerewolfDecisionResponseSchema = z.object({
+  requestId: z.string().min(1),
+  agentId: z.string().min(1),
+  action: WerewolfActionSchema,
+  reasoningSummary: WerewolfReasoningSummarySchema.optional(),
+}).strict();
+
+const WerewolfReplayBaseSchema = z.object({
+  eventId: z.string().min(1),
+  matchId: z.string().min(1),
+  sequence: z.number().int().nonnegative().max(1000),
+  phase: WerewolfPhaseSchema,
+  round: WerewolfRoundSchema,
+  timestamp: z.number().int().nonnegative(),
+});
+
+export const WerewolfReplayEventSchema = z.discriminatedUnion('eventType', [
+  WerewolfReplayBaseSchema.extend({
+    eventType: z.literal('match_started'),
+    data: z.object({
+      playerIds: z.array(WerewolfPlayerIdSchema).length(9),
+      rulesetVersion: WerewolfRulesetVersionSchema,
+      revealPolicy: WerewolfRevealPolicySchema,
+    }).strict(),
+  }).strict(),
+  WerewolfReplayBaseSchema.extend({
+    eventType: z.literal('phase_started'),
+    data: z.object({
+      phase: WerewolfPhaseSchema,
+      round: WerewolfRoundSchema,
+    }).strict(),
+  }).strict(),
+  WerewolfReplayBaseSchema.extend({
+    eventType: z.literal('day_speech'),
+    data: z.object({
+      playerId: WerewolfPlayerIdSchema,
+      text: WerewolfSpeechTextSchema,
+    }).strict(),
+  }).strict(),
+  WerewolfReplayBaseSchema.extend({
+    eventType: z.literal('day_vote'),
+    data: z.object({
+      playerId: WerewolfPlayerIdSchema,
+      targetPlayerId: WerewolfPlayerIdSchema.nullable(),
+    }).strict(),
+  }).strict(),
+  WerewolfReplayBaseSchema.extend({
+    eventType: z.literal('dawn_death'),
+    data: z.object({
+      playerId: WerewolfPlayerIdSchema,
+      cause: z.literal('night'),
+    }).strict(),
+  }).strict(),
+  WerewolfReplayBaseSchema.extend({
+    eventType: z.literal('day_exile'),
+    data: z.object({
+      playerId: WerewolfPlayerIdSchema.nullable(),
+    }).strict(),
+  }).strict(),
+  WerewolfReplayBaseSchema.extend({
+    eventType: z.literal('hunter_shot'),
+    data: z.object({
+      shooterPlayerId: WerewolfPlayerIdSchema,
+      targetPlayerId: WerewolfPlayerIdSchema,
+    }).strict(),
+  }).strict(),
+  WerewolfReplayBaseSchema.extend({
+    eventType: z.literal('no_exile'),
+    data: z.object({
+      reason: z.enum(['tie', 'no_votes']),
+    }).strict(),
+  }).strict(),
+  WerewolfReplayBaseSchema.extend({
+    eventType: z.literal('match_completed'),
+    data: z.object({
+      winner: WerewolfWinnerSchema,
+    }).strict(),
+  }).strict(),
+]);
+
+export const WerewolfReplayLogSchema = z.array(WerewolfReplayEventSchema).max(1000);
+
+export const WerewolfDecisionTraceFallbackReasonSchema = z.enum([
+  'timeout',
+  'invalid_action',
+  'missing_agent',
+]);
+
+export const WerewolfDecisionTraceSchema = z.object({
+  traceId: z.string().min(1),
+  matchId: z.string().min(1),
+  requestId: z.string().min(1),
+  agentId: z.string().min(1),
+  playerId: WerewolfPlayerIdSchema,
+  phase: WerewolfPhaseSchema,
+  round: WerewolfRoundSchema,
+  publicStateHash: Sha256Schema,
+  legalActions: z.array(WerewolfLegalActionSchema).max(16),
+  responseAction: WerewolfActionSchema.nullable(),
+  appliedAction: WerewolfActionSchema,
+  fallbackReason: WerewolfDecisionTraceFallbackReasonSchema.optional(),
+  latencyMs: z.number().int().nonnegative(),
+  timedOut: z.boolean(),
+  invalidReason: z.string().max(500).nullable(),
+  reasoningSummary: WerewolfReasoningSummarySchema.nullable(),
+  createdAt: z.number().int().nonnegative(),
+}).strict();
+
+export const WerewolfDecisionTraceLogSchema = z.array(WerewolfDecisionTraceSchema).max(300);
+
 export const DecisionTraceActionSchema = z.object({
   actionType: ActionTypeSchema,
   amount: z.number().int().nonnegative().optional(),
